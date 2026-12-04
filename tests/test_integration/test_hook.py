@@ -1123,3 +1123,64 @@ class Test_hooks(BaseTest):
     )
     def test_exception_hook_invalid_condition(self, invocation: Invocation) -> None:
         assert invocation.logs == literal("Unable to import module 'a': ValueError(\"Invalid condition for exception hook: 'INVALID'. Must be a callable predicate or None.\")")
+
+    @mark.override(
+        args=[*args, "--samples_file samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import Sample, OutputGlob, runner, pre_hook, post_hook
+
+                class GroupSample(Sample):
+                    group: str | None = None
+
+                def factory(label):
+                    def hook(samples, config, workdir, logger, **_):
+                        rel = workdir.relative_to(config.workdir / config.tag)
+                        logger.critical(f"{label}: {rel}")
+                        if label.endswith("_runner"):
+                            (workdir / f"{label}.txt").write_text(label)
+                            samples.output.add(OutputGlob(f"{label}.txt"))
+                        return samples
+                    return hook
+
+                pre_session = pre_hook(per="session")(factory("pre_session"))
+                pre_runner = pre_hook(per="runner")(factory("pre_runner"))
+                post_runner = post_hook(per="runner")(factory("post_runner"))
+                post_sample = post_hook(per="sample")(factory("post_sample"))
+
+                @runner()
+                def runner_a(samples, **_):
+                    return samples
+
+                @runner(split_by="group")
+                def runner_b(samples, **_):
+                    return samples
+
+                @post_hook(per="session", after="all")
+                def report(samples, config, logger, **_):
+                    base = config.workdir / config.tag
+                    for o in sorted(samples.output, key=lambda o: str(o.src)):
+                        logger.critical(f"OUTPUT: {o.src.relative_to(base)}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  group: x
+                  files:
+                  - input/a.txt
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_hook_workdir(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "pre_session: .",
+            "pre_runner: runner_a",
+            "post_runner: runner_a",
+            "pre_runner: runner_b/x",
+            "post_runner: runner_b/x",
+            "post_sample: .",
+            "OUTPUT: runner_a/pre_runner.txt",
+            "OUTPUT: runner_a/post_runner.txt",
+            "OUTPUT: runner_b/x/pre_runner.txt",
+            "OUTPUT: runner_b/x/post_runner.txt",
+        )

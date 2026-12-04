@@ -15,13 +15,6 @@ from cellophane import dev
 from cellophane.testing import literal
 from git import Git
 
-from .fixtures import (  # noqa: F401
-    modules_repo,
-    modules_repo_path,
-    project_repo,
-    project_repo_path,
-)
-
 yaml = YAML()
 
 if TYPE_CHECKING:
@@ -537,9 +530,7 @@ class Test_project_cli:
         project_repo.git.add("modules/mymodule/requirements.txt")
         project_repo.index.commit("Add mymodule")
 
-        assert (path / "modules" / "requirements.txt").read_text() != literal(
-            "\n-r modules/mymodule/requirements.txt\n"
-        )
+        assert (path / "modules" / "requirements.txt").read_text() != literal("\n-r modules/mymodule/requirements.txt\n")
         self.runner.invoke(dev.main, "project update")
         assert (path / "modules" / "requirements.txt").read_text() == literal("\n-r mymodule/requirements.txt\n")
 

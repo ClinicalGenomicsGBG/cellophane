@@ -187,6 +187,7 @@ def _run_pre_post_hooks(
     cleaner: Cleaner | DeferredCleaner,
     logger: LoggerAdapter,
     dispatcher: Dispatcher,
+    workdir: Path | None = None,
 ) -> tuple[Samples, Cleaner | DeferredCleaner]:
     for hook in [h for h in hooks if isinstance(h, (PreHook, PostHook)) and (h.when, h.per) == (when, per)]:
         try:
@@ -233,6 +234,7 @@ def _run_pre_post_hooks(
                 cleaner=cleaner,
                 checkpoints=checkpoints,
                 dispatcher=dispatcher,
+                workdir=workdir,
             )
         except (KeyboardInterrupt, InterruptWorker):
             logger.warning("Keyboard interrupt received, failing samples and stopping execution")
@@ -522,6 +524,7 @@ class Dispatcher:
         cleaner: Cleaner | DeferredCleaner,
         pool: None = None,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> Samples: ...
     @overload
     def run_pre_hooks(
@@ -531,6 +534,7 @@ class Dispatcher:
         cleaner: Cleaner | DeferredCleaner,
         pool: WorkerPool,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> None: ...
     def run_pre_hooks(
         self,
@@ -539,6 +543,7 @@ class Dispatcher:
         cleaner: Cleaner | DeferredCleaner,
         pool: WorkerPool | None = None,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> Samples | None:
         """Run pre-hooks for the given scope."""
         samples_ = deepcopy(samples)
@@ -551,6 +556,7 @@ class Dispatcher:
                 "samples": samples_,
                 "cleaner": cleaner,
                 "checkpoint_suffix": checkpoint_suffix,
+                "workdir": workdir,
             },
             pool=pool,
             callback=partial(
@@ -579,6 +585,7 @@ class Dispatcher:
         pool: None = None,
         uuid: None = None,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> Samples: ...
     @overload
     def run_post_hooks(
@@ -589,6 +596,7 @@ class Dispatcher:
         pool: WorkerPool,
         uuid: None = None,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> None: ...
     @overload
     def run_post_hooks(
@@ -599,6 +607,7 @@ class Dispatcher:
         pool: WorkerPool,
         uuid: UUID,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> None: ...
     def run_post_hooks(
         self,
@@ -608,6 +617,7 @@ class Dispatcher:
         pool: WorkerPool | None = None,
         uuid: UUID | None = None,
         checkpoint_suffix: str | None = None,
+        workdir: Path | None = None,
     ) -> Samples | None:
         """Run post-hooks for the given scope."""
         samples_ = deepcopy(samples)
@@ -623,6 +633,7 @@ class Dispatcher:
                 "samples": samples_,
                 "cleaner": cleaner,
                 "checkpoint_suffix": checkpoint_suffix,
+                "workdir": workdir,
             },
             pool=pool,
             callback=partial(

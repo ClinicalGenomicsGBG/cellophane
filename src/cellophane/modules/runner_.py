@@ -114,12 +114,14 @@ class Runner:
         workdir.mkdir(parents=True, exist_ok=True)
         logger = LoggerAdapter(getLogger(), {"label": self.label})
         cleaner = DeferredCleaner(root=workdir)
+        checkpoint_suffix = f"runner_{self.name}" if group is None else f"runner_{self.name}.{group}"
 
         samples = dispatcher.run_pre_hooks(
             per="runner",
             samples=samples,
             cleaner=cleaner,
-            checkpoint_suffix=f"runner_{self.name}",
+            checkpoint_suffix=checkpoint_suffix,
+            workdir=workdir,
         )
 
         with executor_cls(
@@ -179,7 +181,8 @@ class Runner:
             per="runner",
             samples=samples,
             cleaner=cleaner,
-            checkpoint_suffix=f"runner_{self.name}",
+            checkpoint_suffix=checkpoint_suffix,
+            workdir=workdir,
         )
 
         return samples, cleaner

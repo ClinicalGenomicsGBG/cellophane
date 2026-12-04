@@ -159,6 +159,7 @@ class _PrePostHook(_BaseHook):
         dispatcher: Any,
     ) -> Samples:  # ty: ignore[invalid-method-override]
         logger = LoggerAdapter(getLogger(), {"label": self.label})
+        _workdir = config.workdir / config.tag
         match super().__call__(
             samples=samples,
             config=config,
@@ -179,7 +180,7 @@ class _PrePostHook(_BaseHook):
                 logger.warning(f"Unexpected return type {type(returned)}")
                 _ret = samples
 
-        _ret.output.fill(workdir=root, config=config, timestamp=timestamp)
+        _ret.output.fill(workdir=_workdir, config=config, timestamp=timestamp)
         return _ret
 
 

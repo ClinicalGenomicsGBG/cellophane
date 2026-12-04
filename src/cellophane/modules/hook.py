@@ -99,11 +99,12 @@ class _BaseHook:
         log_queue: Queue,
         timestamp: Timestamp,
         dispatcher: Any,
+        workdir: Path | None = None,
         **kwargs: Any,
     ) -> Any:
         logger = LoggerAdapter(getLogger(), {"label": self.label})
         logger.debug(f"Running {self.label} hook")
-        _workdir = config.workdir / config.tag
+        _workdir = workdir or config.workdir / config.tag
         with executor_cls(
             config=config,
             log_queue=log_queue,
@@ -157,9 +158,10 @@ class _PrePostHook(_BaseHook):
         cleaner: Cleaner | DeferredCleaner,
         checkpoints: Checkpoints,
         dispatcher: Any,
+        workdir: Path | None = None,
     ) -> Samples:  # ty: ignore[invalid-method-override]
         logger = LoggerAdapter(getLogger(), {"label": self.label})
-        _workdir = config.workdir / config.tag
+        _workdir = workdir or config.workdir / config.tag
         match super().__call__(
             samples=samples,
             config=config,
@@ -170,6 +172,7 @@ class _PrePostHook(_BaseHook):
             cleaner=cleaner,
             checkpoints=checkpoints,
             dispatcher=dispatcher,
+            workdir=_workdir,
         ):
             case returned if isinstance(returned, Samples):
                 _ret = returned

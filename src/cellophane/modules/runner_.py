@@ -15,14 +15,15 @@ from cellophane.logs import handle_warnings, redirect_logging_to_queue
 from .checkpoint import Checkpoints
 
 if TYPE_CHECKING:
-    from multiprocessing import Queue
+    from collections.abc import Callable
+    from multiprocessing.queues import Queue as QueueType
     from pathlib import Path
-    from typing import Any, Callable
+    from typing import Any
 
     from cellophane.cfg import Config
     from cellophane.executors import Executor
-    from cellophane.modules import Dispatcher, SAMPLE_PREDICATE, Runner
-    from cellophane.util import Timestamp, NamedCallable
+    from cellophane.modules import SAMPLE_PREDICATE, Dispatcher, Runner
+    from cellophane.util import NamedCallable, Timestamp
 
 def _cleanup(
     *,
@@ -97,7 +98,7 @@ class Runner:
 
     def __call__(
         self,
-        log_queue: Queue,
+        log_queue: QueueType,
         /,
         config: Config,
         root: Path,

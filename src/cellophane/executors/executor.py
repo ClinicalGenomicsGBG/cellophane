@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
-import platform
 import shlex
 import sys
 from inspect import signature
-from multiprocessing import Lock
 from pathlib import Path
 from shutil import copytree
 from time import sleep
@@ -21,11 +19,13 @@ from mpire.exception import InterruptWorker
 
 from cellophane.executors.environment import build_environment
 from cellophane.logs import handle_warnings, redirect_logging_to_queue
+from cellophane.util import MP_CONTEXT, MP_START_METHOD
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from multiprocessing.queues import Queue
     from multiprocessing.synchronize import Lock as LockType
-    from typing import Any, Callable, TypeVar
+    from typing import Any, TypeVar
     from uuid import UUID
 
     from mpire.async_result import AsyncResult
@@ -45,7 +45,7 @@ class ExecutorSubmitException(Exception):
 @define(slots=False, init=False)
 class Executor:
     """Executor base class."""
-    environment_lock: ClassVar[LockType] = Lock()
+    environment_lock: ClassVar[LockType] = MP_CONTEXT.Lock()
     name: ClassVar[str]
     config: Config
     workdir_base: Path
@@ -329,11 +329,11 @@ class Executor:
 
         _name = name or f"{self.__class__.name}_job"
         logger = logging.LoggerAdapter(logging.getLogger(), {"label": _name})
-        self._locks[_uuid] = Lock()
+        self._locks[_uuid] = MP_CONTEXT.Lock()
         self._locks[_uuid].acquire()
         self._pools[_uuid] = WorkerPool(
             n_jobs=1,
-            start_method="fork",
+            start_method=MP_START_METHOD,
             daemon=False,
             use_dill=True,
             shared_objects=self._log_queue,

@@ -7,15 +7,18 @@ import logging
 import warnings
 from functools import cache
 from logging.handlers import QueueHandler, QueueListener
-from multiprocessing import Queue
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from attrs import define
 from rich.logging import RichHandler
 
+from cellophane.util import MP_CONTEXT
+
 if TYPE_CHECKING:
-    from typing import Any, Callable
+    from collections.abc import Callable
+    from multiprocessing.queues import Queue
+    from typing import Any
 
 
 @define
@@ -40,7 +43,7 @@ def _showwarning(showwarning_orig: Callable) -> Callable:
         *args: Any,
         **kwargs: Any,
     ) -> None:
-        if category is not UserWarning:
+        if category not in (UserWarning, DeprecationWarning):
             showwarning_orig(message, category, *args, **kwargs)
             return
 
@@ -59,7 +62,7 @@ def _showwarning(showwarning_orig: Callable) -> Callable:
             func=stack[2].function,
             args=(),
             exc_info=None,
-            extra={"label": "warnings"},
+            extra={"label": "cellophane"},
         )
         logger.handle(record)
 
@@ -68,6 +71,7 @@ def _showwarning(showwarning_orig: Callable) -> Callable:
 
 def handle_warnings() -> None:
     _warnings_showwarning = warnings.showwarning
+    warnings.filterwarnings("once", category=DeprecationWarning)
     warnings.showwarning = _showwarning(_warnings_showwarning)  # ty: ignore[invalid-assignment]
 
 
@@ -108,7 +112,7 @@ def start_logging_queue_listener() -> tuple[Queue, QueueListener]:
         QueueListener: The queue listener.
 
     """
-    queue: Queue = Queue()
+    queue: Queue = MP_CONTEXT.Queue()
     listener = QueueListener(
         queue,
         *logging.getLogger().handlers,

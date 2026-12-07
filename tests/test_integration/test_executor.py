@@ -1,3 +1,6 @@
+from functools import partial
+from pathlib import Path
+
 from pytest import mark
 
 from cellophane.testing import BaseTest, Invocation, literal, regex
@@ -6,7 +9,7 @@ UUID4_REGEX = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 UUID4_HEX_REGEX = r"[0-9a-f]{32}"
 UUID_SHORT_REGEX = r"[0-9a-f]{8}"
 TIMESTAMP_REGEX = r"[0-9]{6}-[0-9]{6}"
-PID_REGEX = r"[0-9]{1,5}"
+PID_REGEX = r"[0-9]{1,7}"
 
 class Test_executor_submit(BaseTest):
     args = [
@@ -22,6 +25,7 @@ class Test_executor_submit(BaseTest):
         """,
         "input/a.txt": "INPUT_A",
     }
+
     @mark.override(
         args=[*args, "--executor_name mock"],
         structure={
@@ -30,14 +34,14 @@ class Test_executor_submit(BaseTest):
                 from cellophane import pre_hook, runner, Executor, executors
 
                 @pre_hook()
-                def runner_a(logger, samples, executor, **_):
+                def hook_(logger, samples, executor, **_):
                     logger.info(f"HOOK - {executor.name=}")
                     logger.info(f"HOOK - {executors.EXECUTOR.name=}")
                     executor.submit("ping localhost -c 1", wait=True, name="HOOK")
                     return samples
 
                 @runner()
-                def runner_b(logger, samples, executor, **_):
+                def runner_(logger, samples, executor, **_):
                     logger.info(f"RUNNER - {executor.name=}")
                     logger.info(f"RUNNER - {executors.EXECUTOR.name=}")
                     executor.submit("ping localhost -c 1", wait=True, name="RUNNER")
@@ -60,9 +64,8 @@ class Test_executor_submit(BaseTest):
         )
         assert invocation.logs == regex(
             f"uuid={UUID4_REGEX}",
-            f"workdir=out/{TIMESTAMP_REGEX}/runner_b/RUNNER\\.{UUID4_HEX_REGEX}\\.mock",
+            f"workdir=out/{TIMESTAMP_REGEX}/runner_/RUNNER\\.{UUID4_HEX_REGEX}\\.mock",
             f"workdir=out/{TIMESTAMP_REGEX}/HOOK\\.{UUID4_HEX_REGEX}\\.mock",
-
         )
 
     @mark.override(
@@ -118,23 +121,51 @@ class Test_executor_submit(BaseTest):
         structure={
             **structure,
             "modules/a.py": """
-                from cellophane import pre_hook, Executor
+                import os
+                from pathlib import Path
+                from cellophane import runner
 
-                @pre_hook()
-                def runner_a(executor, **_):
-                    result, uuid = executor.submit(
-                        "ping localhost -c 1",
-                        wait=True,
-                        conda_spec={"dependencies": ["python >=3.8,<3.9"]},
-                    )
+                CONDA_SPEC = {
+                    "dependencies": ["cellophane-test-hello >=1,<2"],
+                    "channels": ["./channel"],
+                }
+
+                @runner()
+                def runner_a(executor, workdir, logger, **_):
+                    executor.submit("cellophane-test-hello", wait=True, conda_spec=CONDA_SPEC)
+                    for env in workdir.glob("*/conda_*"):
+                        hello = env / "bin" / "cellophane-test-hello"
+                        link = env / "bin" / "hello-link"
+                        marker = env / "share" / "cellophane-test-dep" / "marker"
+                        logger.critical(f"SCRIPT: {hello.read_text().splitlines()[-1]}")
+                        logger.critical(f"EXECUTABLE: {os.access(hello, os.X_OK)}")
+                        logger.critical(f"SYMLINK: {link.is_symlink()} -> {os.readlink(link) if link.is_symlink() else None}")
+                        logger.critical(f"DEPENDENCY: {marker.exists()}")
+
+                @runner()
+                def runner_b(executor, logger, **_):
+                    executor.submit("cellophane-test-hello", wait=True, conda_spec=CONDA_SPEC)
+                    logger.critical("Executor OK in runner_b")
             """,
         },
     )
-    def test_executor_conda(self, invocation: Invocation) -> None:
+    def test_executor_conda(self, deferred_invocation: partial[Invocation], conda_channel: Path) -> None:
+        Path("channel").symlink_to(conda_channel)
+        invocation = deferred_invocation()
         assert invocation.logs == regex(
-            "bootstrap_micromamba\\.sh ping localhost -c 1",
-            f"env\\._CONDA_ENV_SPEC=mock_job.{UUID4_HEX_REGEX}\\.environment\\.yaml",
-            f"env\\._CONDA_ENV_NAME=mock_job.{UUID4_HEX_REGEX}",
+            "Built environment at .+/\\.environments/conda_[0-9a-f]{8}",
+            "Environment already exists at .+/\\.environments/conda_[0-9a-f]{8}",
+            f"env.PATH=[^:]+/out/{TIMESTAMP_REGEX}/runner_a/mock_job\\.{UUID4_HEX_REGEX}\\.mock/conda_[0-9a-f]{{8}}/bin:.*",
+            f"env.PATH=[^:]+/out/{TIMESTAMP_REGEX}/runner_b/mock_job\\.{UUID4_HEX_REGEX}\\.mock/conda_[0-9a-f]{{8}}/bin:.*",
+            "env\\.CONDA_SHLVL=1",
+            "env\\.CONDA_PREFIX=conda_[0-9a-f]{8}",
+        )
+        assert invocation.logs == literal(
+            'SCRIPT: echo "hello 1.0"',
+            "EXECUTABLE: True",
+            "SYMLINK: True -> cellophane-test-hello",
+            "DEPENDENCY: True",
+            "Executor OK in runner_b",
         )
 
     @mark.override(

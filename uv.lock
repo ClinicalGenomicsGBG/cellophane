@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "cellophane"
-version = "1.3.0.dev0+948bc20"
+version = "1.3.0.dev0+db340d7"
 source = { editable = "." }
 dependencies = [
     { name = "attrs" },

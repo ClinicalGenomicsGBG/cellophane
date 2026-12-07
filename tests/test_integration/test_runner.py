@@ -1,4 +1,3 @@
-from mpire.pool import WorkerPool as WorkerPool
 from pytest import mark
 
 from cellophane.testing import BaseTest, Invocation, literal

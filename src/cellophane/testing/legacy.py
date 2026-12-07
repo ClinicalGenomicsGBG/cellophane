@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import chdir
 from pathlib import Path
 from typing import TYPE_CHECKING
 from warnings import warn
@@ -15,7 +16,7 @@ from .util import literal
 _YAML = YAML(typ="unsafe")
 
 if TYPE_CHECKING:
-    from typing import Callable, Iterator
+    from collections.abc import Callable, Iterator
 
     from pytest import Config, FixtureRequest, LogCaptureFixture
     from pytest_mock import MockerFixture
@@ -32,7 +33,7 @@ def run_definition(
 ) -> Iterator[Callable]:
     cli_runner = CliRunner()
     with (
-        cli_runner.isolated_filesystem(tmp_path) as runner_cwd,
+        chdir(tmp_path),
         caplog.at_level(logging.DEBUG),
     ):
 
@@ -49,7 +50,7 @@ def run_definition(
             _invocation = Invocation(
                 args=_args,
                 structure=definition.get("structure", {}),
-                working_directory=Path(runner_cwd),
+                working_directory=tmp_path,
                 external_root=Path(request.fspath).parent,  # ty: ignore[unresolved-attribute]
                 external=definition.get("external"),
             )

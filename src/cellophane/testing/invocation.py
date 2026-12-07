@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import shlex
+from contextlib import chdir
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
@@ -18,7 +19,7 @@ from cellophane import cellophane
 from .util import PathDict
 
 if TYPE_CHECKING:
-    from typing import Iterator
+    from collections.abc import Iterator
 
     from pytest import Config, FixtureRequest, LogCaptureFixture
     from pytest_mock import MockerFixture, MockType
@@ -190,13 +191,13 @@ def deferred_invocation(
 
     cli_runner = CliRunner()
     with (
-        cli_runner.isolated_filesystem(tmp_path) as runner_cwd,
+        chdir(tmp_path),
         caplog.at_level(logging.DEBUG),
     ):
         _invocation = Invocation(
             args=_args,
             structure=_structure,
-            working_directory=Path(runner_cwd),
+            working_directory=tmp_path,
             external_root=_extenal_root,
             external=_external,
         )

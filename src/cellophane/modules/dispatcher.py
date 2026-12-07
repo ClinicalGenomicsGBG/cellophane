@@ -3,25 +3,26 @@ from __future__ import annotations
 from copy import deepcopy
 from functools import partial, wraps
 from logging import LoggerAdapter, getLogger
-from multiprocessing import Lock
-from typing import TYPE_CHECKING, Callable, overload
+from typing import TYPE_CHECKING, overload
 
 from mpire.exception import InterruptWorker
 from mpire.pool import WorkerPool
 
-from cellophane.logs import handle_warnings, redirect_logging_to_queue
+from cellophane.cleanup import Cleaner, DeferredCleaner
 from cellophane.data import Samples
+from cellophane.logs import handle_warnings, redirect_logging_to_queue
+from cellophane.util import MP_CONTEXT, MP_START_METHOD
 
 from .checkpoint import Checkpoints
 from .hook import ExceptionHook, PostHook, PreHook
-from .predicate import select_samples, select_exception
-from cellophane.cleanup import Cleaner, DeferredCleaner
+from .predicate import select_exception, select_samples
 
 if TYPE_CHECKING:
-    from multiprocessing import Queue
+    from collections.abc import Callable, Sequence
+    from multiprocessing.queues import Queue as QueueType
     from multiprocessing.synchronize import Lock as LockType
     from pathlib import Path
-    from typing import Any, Literal, Sequence
+    from typing import Any, Literal
     from uuid import UUID
 
     from cellophane.cfg import Config
@@ -44,7 +45,7 @@ def _poolable(func: Callable) -> Callable:
     """
 
     @wraps(func)
-    def inner(log_queue: Queue, /, log_label: str, dispatcher: Dispatcher, **kwargs: Any) -> object:
+    def inner(log_queue: QueueType, /, log_label: str, dispatcher: Dispatcher, **kwargs: Any) -> object:
         handle_warnings()
         redirect_logging_to_queue(log_queue)
         dispatcher._log_queue = log_queue
@@ -181,7 +182,7 @@ def _run_pre_post_hooks(
     config: Config,
     root: Path,
     executor_cls: type[Executor],
-    log_queue: Queue,
+    log_queue: QueueType,
     timestamp: Timestamp,
     checkpoint_suffix: str | None = None,
     cleaner: Cleaner | DeferredCleaner,
@@ -254,7 +255,7 @@ def _run_exception_hooks(
     config: Config,
     root: Path,
     executor_cls: type[Executor],
-    log_queue: Queue,
+    log_queue: QueueType,
     timestamp: Timestamp,
     logger: LoggerAdapter,
     dispatcher: Dispatcher,
@@ -286,7 +287,7 @@ def _start_runners(
     *,
     samples: Samples,
     logger: LoggerAdapter,
-    log_queue: Queue,
+    log_queue: QueueType,
     config: Config,
     root: Path,
     executor_cls: type[Executor],
@@ -301,7 +302,7 @@ def _start_runners(
         runners (Sequence[Runner]): The runners to execute.
         samples (data.Samples): The samples to process.
         logger (LoggerAdapter): The logger.
-        log_queue (Queue): The queue for logging.
+        log_queue (QueueType): The queue for logging.
         kwargs (Any): Additional keyword arguments to pass to the runners.
 
     Returns:
@@ -325,7 +326,7 @@ def _start_runners(
     with WorkerPool(
         use_dill=True,
         daemon=False,
-        start_method="fork",
+        start_method=MP_START_METHOD,
         shared_objects=log_queue,
     ) as pool:
         try:
@@ -414,7 +415,7 @@ class Dispatcher:
     _hooks: Sequence[PreHook | PostHook | ExceptionHook]
     _runners: Sequence[Runner]
     _logger: LoggerAdapter
-    _log_queue: Queue
+    _log_queue: QueueType
     _samples_lock: LockType | None
     _cleaner_lock: LockType | None
     _task_locks: list[LockType]
@@ -426,7 +427,7 @@ class Dispatcher:
         config: Config,
         root: Path,
         executor_cls: type[Executor],
-        log_queue: Queue,
+        log_queue: QueueType,
         timestamp: Timestamp,
         logger: LoggerAdapter,
     ) -> None:
@@ -447,13 +448,13 @@ class Dispatcher:
     @property
     def samples_lock(self) -> LockType:
         if self._samples_lock is None:
-            self._samples_lock = Lock()
+            self._samples_lock = MP_CONTEXT.Lock()
         return self._samples_lock
 
     @property
     def cleaner_lock(self) -> LockType:
         if self._cleaner_lock is None:
-            self._cleaner_lock = Lock()
+            self._cleaner_lock = MP_CONTEXT.Lock()
         return self._cleaner_lock
 
     def __getstate__(self):
@@ -506,7 +507,7 @@ class Dispatcher:
                 error_callback_(exc)
 
     def get_lock(self) -> LockType:
-        (lock := Lock()).acquire()
+        (lock := MP_CONTEXT.Lock()).acquire()
         self._task_locks.append(lock)
         return lock
 

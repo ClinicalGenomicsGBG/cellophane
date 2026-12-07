@@ -1,5 +1,6 @@
-from cellophane.testing import BaseTest, Invocation, literal
 from pytest import mark
+
+from cellophane.testing import BaseTest, Invocation, literal
 
 
 class Test_module_load(BaseTest):
@@ -157,13 +158,17 @@ class Test_module_load(BaseTest):
             """,
 
             "modules/dummy_a.py": """
-            from cellophane import Sample
+            from cellophane import Sample, pre_hook
 
             class SampleA(Sample): ...
+
+            @pre_hook()
+            def hook_a(**_): ...
             """,
 
             "modules/dummy_b.py": """
-            from .dummy_a import SampleA
+            from .dummy_a import SampleA, hook_a
+            from .test import test_runner
             """,
 
             "modules/test.py": """
@@ -176,5 +181,10 @@ class Test_module_load(BaseTest):
         }
     )
     def test_cross_module_import(self, invocation: Invocation) -> None:
-        assert invocation.logs == literal("RUNNER EXECUTED")
+        assert invocation.logs == literal(
+            "RUNNER EXECUTED",
+            "Found 1 hooks",
+            "Found 1 runners",
+            "Found 1 sample mixins",
+        )
         assert invocation.exit_code == 0

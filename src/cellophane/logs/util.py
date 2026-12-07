@@ -7,15 +7,18 @@ import logging
 import warnings
 from functools import cache
 from logging.handlers import QueueHandler, QueueListener
-from multiprocessing import Queue
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from attrs import define
 from rich.logging import RichHandler
 
+from cellophane.util import MP_CONTEXT
+
 if TYPE_CHECKING:
-    from typing import Any, Callable
+    from collections.abc import Callable
+    from multiprocessing.queues import Queue
+    from typing import Any
 
 
 @define
@@ -109,7 +112,7 @@ def start_logging_queue_listener() -> tuple[Queue, QueueListener]:
         QueueListener: The queue listener.
 
     """
-    queue: Queue = Queue()
+    queue: Queue = MP_CONTEXT.Queue()
     listener = QueueListener(
         queue,
         *logging.getLogger().handlers,

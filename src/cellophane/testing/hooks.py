@@ -3,9 +3,10 @@ from __future__ import annotations
 import logging
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from traceback import format_exception
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING
 
 from pytest import fixture, hookimpl
 
@@ -19,12 +20,13 @@ if TYPE_CHECKING:
 @fixture(scope="function", autouse=True)
 def housekeeping() -> Iterable[None]:
     # Add the tests/site to the Python path to override config.py
-    sys.path.insert(0, str(Path(__file__).parent / "site"))
+    reset_path = sys.path.copy()
     reset_modules = sys.modules.copy()
-    log_handlers = logging.root.handlers.copy()
+    sys.path.insert(0, str(Path(__file__).parent / "site"))
+    reset_log_handlers = logging.root.handlers.copy()
     from cellophane import Sample, Samples
-    sample_mergers = Sample.merge._impls.copy()
-    samples_mergers = Samples.merge._impls.copy()
+    reset_sample_mergers = Sample.merge._impls.copy()
+    reset_samples_mergers = Samples.merge._impls.copy()
 
     yield
 
@@ -33,17 +35,17 @@ def housekeeping() -> Iterable[None]:
         del sys.modules[module]
 
     # Reset the Sample and Samples ClassVars
-    Sample.merge._impls = sample_mergers
+    Sample.merge._impls = reset_sample_mergers
     Sample._mixins = ()
-    Samples.merge._impls = samples_mergers
+    Samples.merge._impls = reset_samples_mergers
     Samples._mixins = ()
     Samples._sample_class = Sample
 
-    # Remove the tests/site from the Python path
-    sys.path.remove(str(Path(__file__).parent / "site"))
+    #  Remove the tests/site from the Python path
+    sys.path[:] = reset_path
 
     # Reset the logging handlers
-    logging.root.handlers = log_handlers
+    logging.root.handlers = reset_log_handlers
     # Clear the loggers
     logging.root.manager.loggerDict.clear()
 

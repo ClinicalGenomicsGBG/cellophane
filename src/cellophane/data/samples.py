@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from warnings import warn
 
 from attrs import NOTHING, Converter, Factory, define, field, fields, fields_dict, make_class
-from attrs.setters import convert, frozen
+from attrs.setters import convert, frozen, pipe, validate
 from ruamel.yaml import YAML
 
 from cellophane.data.output import ResolvedOutputs
@@ -58,7 +58,8 @@ def _apply_mixins(
 
         mixins_.append(mixin)
 
-    cls_ = cast(type[SAMPLE_OR_SAMPLES], make_class(name_, (), (*mixins_,), slots=False))
+    cls_ = make_class(name_, (), (*mixins_,), slots=False, on_setattr=pipe(convert, validate))
+    cls_ = cast(type[SAMPLE_OR_SAMPLES], cls_)
     cls_._mixins = (*mixins_,)
     for k, v in kwargs.items():
         setattr(cls_, k, v)

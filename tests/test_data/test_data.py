@@ -337,6 +337,19 @@ class Test_Samples:
         assert _samples.c == 1339
 
     @staticmethod
+    def test_with_mixins_converts_on_setattr() -> None:
+        @define(slots=False, init=False)
+        class _mixin(data.Samples):
+            a: str = "Hello"
+
+        _samples = data.Samples.with_mixins([_mixin])([data.Sample(id="a", files=[])])
+        _other = data.Samples([data.Sample(id="b", files=[])])
+        _samples.output = _other.output
+
+        assert isinstance(_samples.output, data.output.ResolvedOutputs)
+        assert _samples.output._owner is _samples
+
+    @staticmethod
     def test_pickle(samples: data.Samples[data.Sample]) -> None:
         _samples_pickle = dill.dumps(samples)
         _samples_unpickle = dill.loads(_samples_pickle)

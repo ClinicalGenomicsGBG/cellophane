@@ -227,6 +227,32 @@ class Test_Samples:
             assert group == data.Samples([samples[i] for i in expected])
 
     @staticmethod
+    def test_split_keeps_outputs(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples(
+            [
+                data.Sample(id="a", files=[]),
+                data.Sample(id="b", files=[]),
+                data.Sample(id="c", files=[]),
+            ],
+        )
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+        (tmp_path / "shared.txt").touch()
+        concrete = data.Output(src=tmp_path / "concrete.txt", dst=tmp_path / "results" / "concrete.txt")
+        per_sample = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        shared = data.OutputGlob("shared.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        samples.output |= {concrete, per_sample, shared}
+
+        groups = dict(samples.split(by=lambda sample: 2 if sample.id == "c" else 1))
+
+        for group in groups.values():
+            assert group.output.raw == samples.output.raw
+            assert all(a is not b for a in group.output.raw for b in samples.output.raw)
+        assert {o.src.name for o in groups[1].output} == {"a.txt", "b.txt", "shared.txt", "concrete.txt"}
+        assert {o.src.name for o in groups[2].output} == {"c.txt", "shared.txt", "concrete.txt"}
+
+    @staticmethod
     def test_output_glob_scope(tmp_path: Path) -> None:
         config = SimpleNamespace(resultdir=tmp_path / "results")
         samples = data.Samples([data.Sample(id=id_, files=[]) for id_ in ("a", "b", "c")])

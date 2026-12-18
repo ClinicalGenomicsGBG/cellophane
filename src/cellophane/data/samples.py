@@ -4,26 +4,27 @@ from __future__ import annotations
 
 from collections import UserList
 from contextlib import suppress
-from copy import deepcopy
+from copy import copy, deepcopy
 from inspect import signature
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
 from uuid import UUID, uuid4
 from warnings import warn
 
-from attrs import NOTHING, define, field, fields, fields_dict, make_class, Factory, Converter
+from attrs import NOTHING, Converter, Factory, define, field, fields, fields_dict, make_class
 from attrs.setters import convert, frozen
 from ruamel.yaml import YAML
+
+from cellophane.data.output import ResolvedOutputs
 
 from .container import Container
 from .exceptions import MergeSamplesTypeError, MergeSamplesUUIDError
 from .merger import Merger
 from .util import convert_path_list
-from cellophane.data.output import ResolvedOutputs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from typing import Any, Iterable, Literal, Sequence
+    from collections.abc import Callable, Iterable, Sequence
+    from typing import Any
 
 SAMPLE = TypeVar("SAMPLE", bound="Sample")
 SAMPLES = TypeVar("SAMPLES", bound="Samples")
@@ -153,7 +154,7 @@ class Sample:
         }
         return (_reconstruct, (Sample, self._mixins, args, kwargs, state))
 
-    def __and__(self, other: "Sample") -> "Sample":
+    def __and__(self, other: Sample) -> Sample:
         if self.uuid != other.uuid:
             raise MergeSamplesUUIDError("Cannot merge samples with different UUIDs")
 
@@ -513,7 +514,7 @@ class Samples(UserList[SAMPLE]):
                 kwargs["sample"] = sample
                 kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
                 try:
-                    result = by(**kwargs)  # ty: ignore[call-top-callable]
+                    result = by(**kwargs)
                 except Exception as exc:
                     raise SplitFunctionError(
                         f"Error calling 'by' callable {by!r} with sample "  # nofmt
@@ -544,7 +545,8 @@ class Samples(UserList[SAMPLE]):
             try:
                 group = grouped_samples[group_var]
             except KeyError:
-                group = grouped_samples[group_var] = self.__class__()
+                output = {copy(o) for o in self.output.raw}
+                group = grouped_samples[group_var] = self.__class__(output=output)
             group.append(sample)
 
         return list(grouped_samples.items())

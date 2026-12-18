@@ -169,3 +169,44 @@ class Test_outputs(BaseTest):
             "4: Resolved 4 outputs after clearing cache for all outputs",
             "5: Resolved 3 outputs after removing output C",
         )
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import pre_hook, post_hook, output
+
+                @output("pre.txt")
+                @pre_hook()
+                def pre_outer(workdir, **_):
+                    (workdir / "pre.txt").touch()
+
+                @pre_hook(after="pre_outer")
+                @output("pre_inner.txt")
+                def pre_inner(workdir, **_):
+                    (workdir / "pre_inner.txt").touch()
+
+                @output("post.txt", dst_name="renamed.txt")
+                @post_hook(before="report")
+                def post_outer(workdir, **_):
+                    (workdir / "post.txt").touch()
+
+                @post_hook()
+                def report(samples, logger, **_):
+                    for o in sorted(samples.output, key=lambda o: o.dst.name):
+                        logger.info(f"OUTPUT {o.src.name} -> {o.dst.name}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  files:
+                  - input/a.txt
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_output_on_hooks(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "OUTPUT pre.txt -> pre.txt",
+            "OUTPUT pre_inner.txt -> pre_inner.txt",
+            "OUTPUT post.txt -> renamed.txt",
+        )
+        assert invocation.exit_code == 0

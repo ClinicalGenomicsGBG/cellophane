@@ -142,12 +142,10 @@ class Test_outputs(BaseTest):
                     (workdir / "b_2.txt").touch()
                     (workdir / "c.txt").touch()
                     logger.info(f"2: Resolved {len(samples.output)} outputs after touching files")
-                    c.clear_cache()
-                    logger.info(f"3: Resolved {len(samples.output)} outputs after clearing cache output C")
-                    samples.output.clear_cache()
-                    logger.info(f"4: Resolved {len(samples.output)} outputs after clearing cache for all outputs")
+                    (workdir / "b_2.txt").unlink()
+                    logger.info(f"3: Resolved {len(samples.output)} outputs after deleting a file")
                     samples.output.remove(c)
-                    logger.info(f"5: Resolved {len(samples.output)} outputs after removing output C")
+                    logger.info(f"4: Resolved {len(samples.output)} outputs after removing output C")
             """,
             "samples.yaml": """
                 - id: a
@@ -161,14 +159,14 @@ class Test_outputs(BaseTest):
             "input/b.txt": "INPUT_B",
         }
     )
-    def test_output_caching(self, invocation: Invocation) -> None:
+    def test_output_resolved_on_read(self, invocation: Invocation) -> None:
         assert invocation.logs == literal(
             "1: Resolved 0 outputs at start",
-            "2: Resolved 0 outputs after touching files",
-            "3: Resolved 1 outputs after clearing cache output C",
-            "4: Resolved 4 outputs after clearing cache for all outputs",
-            "5: Resolved 3 outputs after removing output C",
+            "2: Resolved 4 outputs after touching files",
+            "3: Resolved 3 outputs after deleting a file",
+            "4: Resolved 2 outputs after removing output C",
         )
+
     @mark.override(
         args=[*args, "--samples_file", "samples.yaml"],
         structure={

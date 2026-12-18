@@ -2,12 +2,14 @@
 
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import dill
 from attrs import define, field
-from cellophane import data
 from pytest import fixture, mark, param, raises
+
+from cellophane import data
 
 LIB = Path(__file__).parent / "lib"
 
@@ -223,6 +225,26 @@ class Test_Samples:
         assert len(_split) == len(expected_groups)
         for (_, group), expected in zip(_split, expected_groups):
             assert group == data.Samples([samples[i] for i in expected])
+
+    @staticmethod
+    def test_output_glob_scope(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples([data.Sample(id=id_, files=[]) for id_ in ("a", "b", "c")])
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+
+        unscoped = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        scoped = data.OutputGlob(
+            "{sample.id}.txt",
+            workdir=tmp_path,
+            config=config,
+            timestamp="DUMMY",
+            scope={samples[0].uuid, samples[2].uuid},
+        )
+
+        assert {o.src.name for o in unscoped.resolve(samples)} == {"a.txt", "b.txt", "c.txt"}
+        assert {o.src.name for o in scoped.resolve(samples)} == {"a.txt", "c.txt"}
+        assert scoped != unscoped
 
     @staticmethod
     def test_unique_ids(samples: data.Samples[data.Sample]) -> None:

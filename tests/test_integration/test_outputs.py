@@ -234,3 +234,41 @@ class Test_outputs(BaseTest):
         assert invocation.logs == regex(r"Missing output: Output\(src=PosixPath\('out/DUMMY/r/a\.txt'\)")
         assert not any("No files matched" in line for line in invocation.logs)
 
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import Sample, output, post_hook, runner
+
+                class GroupSample(Sample):
+                    group: int = 0
+
+                @runner(split_by="group")
+                @output("{sample.id}.txt")
+                def r(samples, workdir, **_):
+                    for sample in samples:
+                        (workdir / f"{sample.id}.txt").touch()
+
+                @post_hook()
+                def report(samples, logger, **_):
+                    for o in sorted(samples.output, key=lambda o: str(o.src)):
+                        logger.info(f"OUTPUT {o.src.parent.name}/{o.src.name}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  group: 1
+                  files: ["input/a.txt"]
+                - id: b
+                  group: 2
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_split_runner_outputs_scoped_and_kept(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "OUTPUT 1/a.txt",
+            "OUTPUT 2/b.txt",
+        )
+        assert not any("No files matched" in line for line in invocation.logs)
+        assert invocation.exit_code == 0

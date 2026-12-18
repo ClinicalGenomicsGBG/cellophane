@@ -10,12 +10,14 @@ from warnings import warn
 
 from attrs import define, field
 from attrs.setters import convert
+
 from cellophane.data import Container
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from collections.abc import Set as AbstractSet
     from typing import Any
+    from uuid import UUID
 
     from cellophane.cfg import Config
     from cellophane.util import Timestamp
@@ -112,6 +114,12 @@ class OutputGlob:
         converter=lambda v: {} if v is None else dict(v),
         on_setattr=convert,
     )
+    scope: frozenset[UUID] | None = field(
+        default=None,
+        kw_only=True,
+        converter=lambda v: v if v is None else frozenset(v),
+        on_setattr=convert,
+    )
 
     def __hash__(self) -> int:
         return hash((self.src, self.dst_dir, self.dst_name))
@@ -128,8 +136,8 @@ class OutputGlob:
 
         Args:
         ----
-            samples (Iterable): The samples being processed.
-            _warnings (bool): Whether to display warnings.
+            samples (Iterable): The samples to resolve the glob for. If the glob
+                has a scope, samples whose UUID is not in the scope are skipped.
 
         Returns:
         -------
@@ -148,6 +156,8 @@ class OutputGlob:
 
 
         for sample in samples:
+            if self.scope is not None and sample.uuid not in self.scope:
+                continue
             meta = {
                 "samples": samples,
                 "config": self.config,

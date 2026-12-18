@@ -1,22 +1,23 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, overload
+from warnings import warn
 
 from cellophane.data import OutputGlob
 
 from .hook import ExceptionHook, PostHook, PreHook
 from .runner_ import Runner
-from warnings import warn
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
-    from typing import Any, Callable, Literal
+    from typing import Any, Literal
 
-    from cellophane.data import Samples, Sample
+    from cellophane.cfg import Config
+    from cellophane.data import Sample, Samples
+    from cellophane.modules import EXCEPTION_PREDICATE, SAMPLE_PREDICATE
     from cellophane.modules.hook import DEPENDENCY_TYPE
     from cellophane.util import NamedCallable, Timestamp
-    from cellophane.modules import SAMPLE_PREDICATE, EXCEPTION_PREDICATE
-    from cellophane.cfg import Config
 
 
 def output(
@@ -30,10 +31,7 @@ def output(
 ) -> Callable:
     """Decorator to mark output files of a runner.
 
-    Files matching the given pattern will be added to the output of the runner.
-    Can also be applied to pre- and post-hooks, in which case the output is
-    added when the hook runs, and `workdir` is the hook's working directory
-    (`config.workdir / config.tag`).
+    Files matching the given pattern will be added to the output of the runner/hook.
 
     Celophane does not handle the copying of the files. Instead, it is expected
     that a post-hook will be used to copy the files to the output directory.
@@ -102,6 +100,7 @@ def output(
                 timestamp=timestamp,
                 workdir=workdir,
                 metadata=metadata,
+                scope={sample.uuid for sample in samples},
             )
             samples.output.add(glob_)
             return func(

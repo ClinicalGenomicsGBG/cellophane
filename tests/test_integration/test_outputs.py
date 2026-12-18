@@ -142,12 +142,10 @@ class Test_outputs(BaseTest):
                     (workdir / "b_2.txt").touch()
                     (workdir / "c.txt").touch()
                     logger.info(f"2: Resolved {len(samples.output)} outputs after touching files")
-                    c.clear_cache()
-                    logger.info(f"3: Resolved {len(samples.output)} outputs after clearing cache output C")
-                    samples.output.clear_cache()
-                    logger.info(f"4: Resolved {len(samples.output)} outputs after clearing cache for all outputs")
+                    (workdir / "b_2.txt").unlink()
+                    logger.info(f"3: Resolved {len(samples.output)} outputs after deleting a file")
                     samples.output.remove(c)
-                    logger.info(f"5: Resolved {len(samples.output)} outputs after removing output C")
+                    logger.info(f"4: Resolved {len(samples.output)} outputs after removing output C")
             """,
             "samples.yaml": """
                 - id: a
@@ -161,14 +159,14 @@ class Test_outputs(BaseTest):
             "input/b.txt": "INPUT_B",
         }
     )
-    def test_output_caching(self, invocation: Invocation) -> None:
+    def test_output_resolved_on_read(self, invocation: Invocation) -> None:
         assert invocation.logs == literal(
             "1: Resolved 0 outputs at start",
-            "2: Resolved 0 outputs after touching files",
-            "3: Resolved 1 outputs after clearing cache output C",
-            "4: Resolved 4 outputs after clearing cache for all outputs",
-            "5: Resolved 3 outputs after removing output C",
+            "2: Resolved 4 outputs after touching files",
+            "3: Resolved 3 outputs after deleting a file",
+            "4: Resolved 2 outputs after removing output C",
         )
+
     @mark.override(
         args=[*args, "--samples_file", "samples.yaml"],
         structure={
@@ -209,4 +207,124 @@ class Test_outputs(BaseTest):
             "OUTPUT pre_inner.txt -> pre_inner.txt",
             "OUTPUT post.txt -> renamed.txt",
         )
+        assert invocation.exit_code == 0
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import output, runner
+
+                @runner()
+                @output("a.txt")
+                def r(workdir, **_):
+                    (workdir / "a.txt").touch()
+            """,
+            "samples.yaml": """
+                - id: a
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_missing_outputs_reported(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "One or more outputs were not copied (This should be done by a post-hook)",
+        )
+        assert invocation.logs == regex(r"Missing output: Output\(src=PosixPath\('out/DUMMY/r/a\.txt'\)")
+        assert not any("No files matched" in line for line in invocation.logs)
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import output, post_hook, runner
+
+                @runner()
+                @output("from_runner.txt")
+                @output("removed.txt")
+                def r(workdir, **_):
+                    (workdir / "from_runner.txt").touch()
+                    (workdir / "removed.txt").touch()
+
+                @output("from_always.txt")
+                @post_hook(condition="always")
+                def h_always(workdir, **_):
+                    (workdir / "from_always.txt").touch()
+
+                @output("from_complete.txt")
+                @post_hook(condition="complete")
+                def h_complete(workdir, **_):
+                    (workdir / "from_complete.txt").touch()
+
+                @output("from_predicate.txt")
+                @post_hook(condition=lambda sample: True)
+                def h_predicate(workdir, **_):
+                    (workdir / "from_predicate.txt").touch()
+
+                @post_hook(condition="complete")
+                def h_remove(samples, **_):
+                    for o in samples.output.raw:
+                        if o.src == "removed.txt":
+                            samples.output.remove(o)
+
+                @post_hook(after=["h_always", "h_complete", "h_predicate", "h_remove"])
+                def report(samples, logger, **_):
+                    for o in sorted(samples.output, key=lambda o: o.src.name):
+                        logger.info(f"OUTPUT {o.src.name}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_output_changes_from_subset_hooks(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "OUTPUT from_always.txt",
+            "OUTPUT from_complete.txt",
+            "OUTPUT from_predicate.txt",
+            "OUTPUT from_runner.txt",
+        )
+        assert "OUTPUT removed.txt" not in invocation.logs
+        assert invocation.exit_code == 0
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import Sample, output, post_hook, runner
+
+                class GroupSample(Sample):
+                    group: int = 0
+
+                @runner(split_by="group")
+                @output("{sample.id}.txt")
+                def r(samples, workdir, **_):
+                    for sample in samples:
+                        (workdir / f"{sample.id}.txt").touch()
+
+                @post_hook()
+                def report(samples, logger, **_):
+                    for o in sorted(samples.output, key=lambda o: str(o.src)):
+                        logger.info(f"OUTPUT {o.src.parent.name}/{o.src.name}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  group: 1
+                  files: ["input/a.txt"]
+                - id: b
+                  group: 2
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_split_runner_outputs_scoped_and_kept(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "OUTPUT 1/a.txt",
+            "OUTPUT 2/b.txt",
+        )
+        assert not any("No files matched" in line for line in invocation.logs)
         assert invocation.exit_code == 0

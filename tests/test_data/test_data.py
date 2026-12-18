@@ -2,12 +2,14 @@
 
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import dill
 from attrs import define, field
-from cellophane import data
 from pytest import fixture, mark, param, raises
+
+from cellophane import data
 
 LIB = Path(__file__).parent / "lib"
 
@@ -225,6 +227,52 @@ class Test_Samples:
             assert group == data.Samples([samples[i] for i in expected])
 
     @staticmethod
+    def test_split_keeps_outputs(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples(
+            [
+                data.Sample(id="a", files=[]),
+                data.Sample(id="b", files=[]),
+                data.Sample(id="c", files=[]),
+            ],
+        )
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+        (tmp_path / "shared.txt").touch()
+        concrete = data.Output(src=tmp_path / "concrete.txt", dst=tmp_path / "results" / "concrete.txt")
+        per_sample = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        shared = data.OutputGlob("shared.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        samples.output |= {concrete, per_sample, shared}
+
+        groups = dict(samples.split(by=lambda sample: 2 if sample.id == "c" else 1))
+
+        for group in groups.values():
+            assert group.output.raw == samples.output.raw
+            assert all(a is not b for a in group.output.raw for b in samples.output.raw)
+        assert {o.src.name for o in groups[1].output} == {"a.txt", "b.txt", "shared.txt", "concrete.txt"}
+        assert {o.src.name for o in groups[2].output} == {"c.txt", "shared.txt", "concrete.txt"}
+
+    @staticmethod
+    def test_output_glob_scope(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples([data.Sample(id=id_, files=[]) for id_ in ("a", "b", "c")])
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+
+        unscoped = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        scoped = data.OutputGlob(
+            "{sample.id}.txt",
+            workdir=tmp_path,
+            config=config,
+            timestamp="DUMMY",
+            scope={samples[0].uuid, samples[2].uuid},
+        )
+
+        assert {o.src.name for o in unscoped.resolve(samples)} == {"a.txt", "b.txt", "c.txt"}
+        assert {o.src.name for o in scoped.resolve(samples)} == {"a.txt", "c.txt"}
+        assert scoped != unscoped
+
+    @staticmethod
     def test_unique_ids(samples: data.Samples[data.Sample]) -> None:
         assert samples.unique_ids == {"a", "b"}
 
@@ -287,6 +335,19 @@ class Test_Samples:
         assert _samples.a == "Hello"
         assert _samples.b == "World"
         assert _samples.c == 1339
+
+    @staticmethod
+    def test_with_mixins_converts_on_setattr() -> None:
+        @define(slots=False, init=False)
+        class _mixin(data.Samples):
+            a: str = "Hello"
+
+        _samples = data.Samples.with_mixins([_mixin])([data.Sample(id="a", files=[])])
+        _other = data.Samples([data.Sample(id="b", files=[])])
+        _samples.output = _other.output
+
+        assert isinstance(_samples.output, data.output.ResolvedOutputs)
+        assert _samples.output._owner is _samples
 
     @staticmethod
     def test_pickle(samples: data.Samples[data.Sample]) -> None:

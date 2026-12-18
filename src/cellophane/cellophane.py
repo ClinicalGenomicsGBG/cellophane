@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import time
+from importlib.machinery import ModuleSpec
 from importlib.metadata import version
 from importlib.util import find_spec
-from importlib.machinery import ModuleSpec
 from logging import LoggerAdapter, getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -16,7 +16,7 @@ from ruamel.yaml.error import YAMLError
 from cellophane import executors
 from cellophane.cfg import Schema, with_options
 from cellophane.cleanup import Cleaner
-from cellophane.data import OutputGlob, Sample, Samples
+from cellophane.data import Sample, Samples
 from cellophane.logs import (
     ExternalFilter,
     handle_warnings,
@@ -214,13 +214,10 @@ def _main(
     elif not config.log.clean:
         cleaner.unregister(config.logfile, ignore_outside_root=True)
 
-    cleaner.clean(logger=logger)
-    # If not post-hook has copied the outputs, warn the user
-    if missing_outputs := [
-        o for o in samples.output if isinstance(o, OutputGlob) or not o.dst.exists()
-    ]:
-        logger.warning(
-            "One or more outputs were not copied (This should be done by a post-hook)"
-        )
+    # If no post-hook has copied the outputs, warn the user
+    if missing_outputs := [o for o in samples.output if not o.dst.exists()]:
+        logger.warning("One or more outputs were not copied (This should be done by a post-hook)")
         for output_ in missing_outputs:
             logger.debug(f"Missing output: {output_}")
+
+    cleaner.clean(logger=logger)

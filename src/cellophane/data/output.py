@@ -10,12 +10,14 @@ from warnings import warn
 
 from attrs import define, field
 from attrs.setters import convert
+
 from cellophane.data import Container
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from collections.abc import Set as AbstractSet
     from typing import Any
+    from uuid import UUID
 
     from cellophane.cfg import Config
     from cellophane.util import Timestamp
@@ -112,43 +114,38 @@ class OutputGlob:
         converter=lambda v: {} if v is None else dict(v),
         on_setattr=convert,
     )
-    _resolved: set[Output] | None = field(
-        init=False,
-        kw_only=True,
+    scope: frozenset[UUID] | None = field(
         default=None,
-        converter=lambda v: v if v is None else set(v),
+        kw_only=True,
+        converter=lambda v: v if v is None else frozenset(v),
         on_setattr=convert,
     )
 
     def __hash__(self) -> int:
         return hash((self.src, self.dst_dir, self.dst_name))
 
-    def clear_cache(self) -> None:
-        self._resolved = None
 
     def resolve(
         self,
         samples: Iterable,
-        cache: bool = True,
     ) -> set[Output]:
-        """Resolve the glob pattern to a list of files to be copied.
+        """Resolve the glob pattern to a set of files to be copied.
+
+        The glob is resolved on every call, so the result always reflects the
+        current state of the filesystem.
 
         Args:
         ----
-            samples (Iterable): The samples being processed.
-            _warnings (bool): Whether to display warnings.
+            samples (Iterable): The samples to resolve the glob for. If the glob
+                has a scope, samples whose UUID is not in the scope are skipped.
 
         Returns:
         -------
-            set[Output]: The list of files to be copied.
+            set[Output]: The files to be copied.
 
         """
-        if not cache:
-            self.clear_cache()
-        elif self._resolved is not None:
-            return self._resolved
 
-        self._resolved = set()
+        resolved: set[Output] = set()
 
         if self.workdir is None:
             raise ValueError("OutputGlob without workdir cannot be resolved")
@@ -159,6 +156,8 @@ class OutputGlob:
 
 
         for sample in samples:
+            if self.scope is not None and sample.uuid not in self.scope:
+                continue
             meta = {
                 "samples": samples,
                 "config": self.config,
@@ -202,7 +201,7 @@ class OutputGlob:
 
                 dst = Path(dst_dir) / dst_name
 
-                self._resolved.add(
+                resolved.add(
                     Output(
                         src=m,
                         dst=dst,
@@ -212,7 +211,7 @@ class OutputGlob:
                     ),
                 )
 
-        return self._resolved
+        return resolved
 
 
 class ResolvedOutputs(set[Output | OutputGlob]):
@@ -281,11 +280,6 @@ class ResolvedOutputs(set[Output | OutputGlob]):
             items.append(glob)
         self.clear()
         self.update(items)
-
-    def clear_cache(self) -> None:
-        for item in self._iter_raw():
-            if isinstance(item, OutputGlob):
-                item.clear_cache()
 
     def __iter__(self) -> Iterator[Output]:
         return iter(self._resolve())

@@ -252,3 +252,31 @@ class Test_executor_submit(BaseTest):
             f"Unhandled exception in callback of subprocess job 'subprocess_job' \\(UUID={UUID_SHORT_REGEX}\\): Exception\\('BOOM'\\)",
             f"Error in subprocess job 'subprocess_job' \\(UUID={UUID_SHORT_REGEX}\\)",
         )
+
+    @mark.override(
+        args=[*args, "--executor_name subprocess"],
+        structure={
+            **structure,
+            "modules/a.py": """
+                from cellophane import exception_hook, post_hook, runner
+
+                @runner()
+                def runner_a(**_):
+                    pass
+
+                @post_hook(per="runner")
+                def hook_a(executor, **_):
+                    executor.submit("exit 1", name="FAILING_JOB", wait=True)
+
+                @exception_hook()
+                def on_exception(exception, logger, **_):
+                    logger.info(f"EXCEPTION HOOK: {exception!r}")
+            """,
+        },
+    )
+    def test_failing_job_in_per_runner_hook(self, invocation: Invocation) -> None:
+        assert invocation.logs == regex(
+            f"Error in subprocess job 'FAILING_JOB' \\(UUID={UUID_SHORT_REGEX}\\)",
+            r"EXCEPTION HOOK: .*",
+        )
+        assert not any("missing 1 required positional argument" in line for line in invocation.logs)

@@ -1,5 +1,6 @@
-from cellophane.testing import BaseTest, Invocation, literal
 from pytest import mark
+
+from cellophane.testing import BaseTest, Invocation, literal
 
 
 class Test_module_load(BaseTest):
@@ -146,4 +147,44 @@ class Test_module_load(BaseTest):
     )
     def test_module_add_log_handler(self, invocation: Invocation) -> None:
         assert "SHOULD BE SUPPRESSED" not in invocation.logs
+        assert invocation.exit_code == 0
+
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yml"],
+        structure={
+            "samples.yml": """
+            - id: a
+            """,
+
+            "modules/dummy_a.py": """
+            from cellophane import Sample, pre_hook
+
+            class SampleA(Sample): ...
+
+            @pre_hook()
+            def hook_a(**_): ...
+            """,
+
+            "modules/dummy_b.py": """
+            from .dummy_a import SampleA, hook_a
+            from .test import test_runner
+            """,
+
+            "modules/test.py": """
+            from cellophane import runner
+
+            @runner(condition=None)
+            def test_runner(logger, **_):
+                logger.info("RUNNER EXECUTED")
+            """,
+        }
+    )
+    def test_cross_module_import(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "RUNNER EXECUTED",
+            "Found 1 hooks",
+            "Found 1 runners",
+            "Found 1 sample mixins",
+        )
         assert invocation.exit_code == 0

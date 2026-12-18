@@ -98,7 +98,7 @@ Argument    | Type                    | Description
 `timestamp` | `cellophane.Timestamp`  | Pipeline starting time.
 `logger`    | `logging.LoggerAdapter` | A logger that can be used to log messages.
 `root`      | `pathlib.Path`          | A `pathlib.Path` pointing to the root directory of the wrapper repository.
-`workdir`   | `pathlib.Path`          | A `pathlib.Path` pointing to the working directory of the hook.
+`workdir`   | `pathlib.Path`          | A `pathlib.Path` pointing to the working directory of the hook. For `per="runner"` hooks this is the runner's working directory (`<workdir>/<tag>/<runner>[/<group>]`), otherwise `<workdir>/<tag>`. Relative output globs added by the hook are resolved against this directory.
 `executor`  | `cellophane.Executor`   | An `Executor` that can be used to run external commands.
 
 ---
@@ -165,7 +165,7 @@ Argument    | Type                    | Description
 `timestamp` | `cellophane.Timestamp`  | Pipeline starting time.
 `logger`    | `logging.LoggerAdapter` | A logger that can be used to log messages.
 `root`      | `pathlib.Path`          | A `pathlib.Path` pointing to the root directory of the wrapper repository.
-`workdir`   | `pathlib.Path`          | A `pathlib.Path` pointing to the working directory of the hook.
+`workdir`   | `pathlib.Path`          | A `pathlib.Path` pointing to the working directory of the hook. For `per="runner"` hooks this is the runner's working directory (`<workdir>/<tag>/<runner>[/<group>]`), otherwise `<workdir>/<tag>`. Relative output globs added by the hook are resolved against this directory.
 `executor`  | `cellophane.Executor`   | An `Executor` that can be used to run external commands.
 
 ---

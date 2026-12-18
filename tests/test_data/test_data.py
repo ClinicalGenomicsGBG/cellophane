@@ -1,17 +1,18 @@
 """Tests for the data module."""
 
-# pylint: disable=pointless-statement
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import dill
 from attrs import define, field
-from cellophane import Timestamp, data
-from pytest import FixtureRequest, MonkeyPatch, fixture, mark, param, raises
-from pytest_mock import MockerFixture
+from pytest import fixture, mark, param, raises
+
+from cellophane import data
 
 LIB = Path(__file__).parent / "lib"
+
 
 
 @define(init=False, slots=False)
@@ -19,9 +20,8 @@ class Dummy(data.Container):
     a: int = field(default=1337)
     x: data.Container | None = field(default=None)
 
-    @a.validator
+    @a.validator  # ty: ignore[unresolved-attribute]
     def _validate_a(self, attribute: str, value: int) -> None:
-        del attribute  # unused
         if isinstance(value, int) and value > 9000:
             raise ValueError("It's over 9000!")
 
@@ -43,10 +43,10 @@ class Test_Container:
         assert _container["d", "e"] == 1339
 
         with raises(TypeError):
-            _container[1337] = 1337  # type: ignore[index]
+            _container[1337] = 1337  # ty: ignore[invalid-assignment]
 
         with raises(TypeError):
-            _container[1337]  # type: ignore[index]
+            _container[1337]  # ty: ignore[invalid-argument-type]
 
     def test_setitem_attr(self) -> None:
         _dummy = Dummy()
@@ -62,7 +62,7 @@ class Test_Container:
 
     @staticmethod
     def test_deepcopy() -> None:
-        _dummy = Dummy(a={"b": 1338})  # type: ignore[call-arg]
+        _dummy = Dummy(a={"b": 1338})
         _dummy_ref = _dummy
         _dummy_copy = deepcopy(_dummy)
 
@@ -116,7 +116,7 @@ class Test_Sample:
     @staticmethod
     def test_setitem() -> None:
         @define
-        class _SampleSub(data.Sample):  # type: ignore[no-untyped-def]
+        class _SampleSub(data.Sample):
             a: int = 1337
 
         _sample = _SampleSub(id="a", files=["b"])
@@ -152,15 +152,13 @@ class Test_Sample:
     @staticmethod
     def test_with_mixins() -> None:
         @define(slots=False)
-        class _mixin(data.Sample):  # type: ignore[no-untyped-def]
+        class _mixin(data.Sample):
             a: str = "Hello"
             b: str = field(default="World")
             c: int = 1337
             d: ClassVar[int] = 1338
 
-        _sample_class: type[_mixin] = data.Sample.with_mixins(
-            [_mixin],  # type: ignore[assignment]
-        )
+        _sample_class = data.Sample.with_mixins([_mixin])
 
         assert _sample_class is not data.Samples
         assert _sample_class.d == 1338
@@ -174,8 +172,7 @@ class Test_Sample:
     @staticmethod
     def test_slotted_mixin() -> None:
         @define(slots=True)
-        # FIXME: What triggers this mypy error?
-        class _mixin(data.Sample):  # type: ignore[no-untyped-def]
+        class _mixin(data.Sample):
             a: str = "Hello"
 
         with raises(TypeError):
@@ -228,6 +225,52 @@ class Test_Samples:
         assert len(_split) == len(expected_groups)
         for (_, group), expected in zip(_split, expected_groups):
             assert group == data.Samples([samples[i] for i in expected])
+
+    @staticmethod
+    def test_split_keeps_outputs(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples(
+            [
+                data.Sample(id="a", files=[]),
+                data.Sample(id="b", files=[]),
+                data.Sample(id="c", files=[]),
+            ],
+        )
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+        (tmp_path / "shared.txt").touch()
+        concrete = data.Output(src=tmp_path / "concrete.txt", dst=tmp_path / "results" / "concrete.txt")
+        per_sample = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        shared = data.OutputGlob("shared.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        samples.output |= {concrete, per_sample, shared}
+
+        groups = dict(samples.split(by=lambda sample: 2 if sample.id == "c" else 1))
+
+        for group in groups.values():
+            assert group.output.raw == samples.output.raw
+            assert all(a is not b for a in group.output.raw for b in samples.output.raw)
+        assert {o.src.name for o in groups[1].output} == {"a.txt", "b.txt", "shared.txt", "concrete.txt"}
+        assert {o.src.name for o in groups[2].output} == {"c.txt", "shared.txt", "concrete.txt"}
+
+    @staticmethod
+    def test_output_glob_scope(tmp_path: Path) -> None:
+        config = SimpleNamespace(resultdir=tmp_path / "results")
+        samples = data.Samples([data.Sample(id=id_, files=[]) for id_ in ("a", "b", "c")])
+        for s in samples:
+            (tmp_path / f"{s.id}.txt").touch()
+
+        unscoped = data.OutputGlob("{sample.id}.txt", workdir=tmp_path, config=config, timestamp="DUMMY")
+        scoped = data.OutputGlob(
+            "{sample.id}.txt",
+            workdir=tmp_path,
+            config=config,
+            timestamp="DUMMY",
+            scope={samples[0].uuid, samples[2].uuid},
+        )
+
+        assert {o.src.name for o in unscoped.resolve(samples)} == {"a.txt", "b.txt", "c.txt"}
+        assert {o.src.name for o in scoped.resolve(samples)} == {"a.txt", "c.txt"}
+        assert scoped != unscoped
 
     @staticmethod
     def test_unique_ids(samples: data.Samples[data.Sample]) -> None:
@@ -284,9 +327,7 @@ class Test_Samples:
             c: int = 1337
             d: ClassVar[int] = 1338
 
-        _samples_class: type[_mixin] = data.Samples.with_mixins(
-            [_mixin],  # type: ignore[assignment]
-        )
+        _samples_class = data.Samples.with_mixins([_mixin])
         assert _samples_class is not data.Samples
         assert _samples_class.d == 1338
 
@@ -294,6 +335,19 @@ class Test_Samples:
         assert _samples.a == "Hello"
         assert _samples.b == "World"
         assert _samples.c == 1339
+
+    @staticmethod
+    def test_with_mixins_converts_on_setattr() -> None:
+        @define(slots=False, init=False)
+        class _mixin(data.Samples):
+            a: str = "Hello"
+
+        _samples = data.Samples.with_mixins([_mixin])([data.Sample(id="a", files=[])])
+        _other = data.Samples([data.Sample(id="b", files=[])])
+        _samples.output = _other.output
+
+        assert isinstance(_samples.output, data.output.ResolvedOutputs)
+        assert _samples.output._owner is _samples
 
     @staticmethod
     def test_pickle(samples: data.Samples[data.Sample]) -> None:
@@ -310,7 +364,7 @@ class Test_Samples:
                 data.Sample(id="b", files=["c", "d"]),
             ],
         )
-        assert samples[samples[0].uuid] == samples[0]  # pylint: disable=no-member
+        assert samples[samples[0].uuid] == samples[0]
 
         sample_c = data.Sample(id="c", files=["e", "f"])
         with raises(KeyError):
@@ -328,10 +382,10 @@ class Test_Samples:
         assert samples[sample_d.uuid] == samples[0] == sample_d
 
         with raises(TypeError):
-            samples["INVALID"] = sample_d  # type: ignore[index]
+            samples["INVALID"] = sample_d  # ty: ignore[invalid-assignment]
 
         with raises(TypeError):
-            samples["INVALID"]  # type: ignore[index]
+            samples["INVALID"]  # ty: ignore[invalid-argument-type]
 
     @staticmethod
     def test_contains() -> None:
@@ -346,10 +400,7 @@ class Test_Samples:
 
     @staticmethod
     def test_and() -> None:
-        
-
-        class _SamplesSubA(data.Samples):
-            pass
+        class _SamplesSubA(data.Samples): ...
 
         _samples_a1: data.Samples = data.Samples(
             [
@@ -369,8 +420,7 @@ class Test_Samples:
 
     @staticmethod
     def test_or() -> None:
-        class _SamplesSub(data.Samples):
-            pass
+        class _SamplesSub(data.Samples): ...
 
         _sample_a = data.Sample(id="a", files=["a", "b"])
         _sample_b = data.Sample(id="b", files=["c", "d"])

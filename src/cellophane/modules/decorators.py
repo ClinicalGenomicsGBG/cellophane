@@ -31,6 +31,9 @@ def output(
     """Decorator to mark output files of a runner.
 
     Files matching the given pattern will be added to the output of the runner.
+    Can also be applied to pre- and post-hooks, in which case the output is
+    added when the hook runs, and `workdir` is the hook's working directory
+    (`config.workdir / config.tag`).
 
     Celophane does not handle the copying of the files. Instead, it is expected
     that a post-hook will be used to copy the files to the output directory.
@@ -64,9 +67,21 @@ def output(
     @overload
     def wrapper(func: Runner) -> Runner: ...
 
-    def wrapper(func: NamedCallable | Runner) -> NamedCallable[..., Samples | None] | Runner:
+    @overload
+    def wrapper(func: PreHook) -> PreHook: ...
+
+    @overload
+    def wrapper(func: PostHook) -> PostHook: ...
+
+    def wrapper(
+        func: NamedCallable | Runner | PreHook | PostHook,
+    ) -> NamedCallable[..., Samples | None] | Runner | PreHook | PostHook:
         if isinstance(func, Runner):
             func.main = wrapper(func.main)
+            return func
+
+        if isinstance(func, (PreHook, PostHook)):
+            func.func = wrapper(func.func)
             return func
 
         def inner(
@@ -100,6 +115,7 @@ def output(
 
         inner.__name__ = func.__name__
         inner.__qualname__ = func.__qualname__
+        inner.__module__ = func.__module__
         return inner
 
     return wrapper

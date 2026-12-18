@@ -208,3 +208,29 @@ class Test_outputs(BaseTest):
             "OUTPUT post.txt -> renamed.txt",
         )
         assert invocation.exit_code == 0
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
+                from cellophane import output, runner
+
+                @runner()
+                @output("a.txt")
+                def r(workdir, **_):
+                    (workdir / "a.txt").touch()
+            """,
+            "samples.yaml": """
+                - id: a
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_missing_outputs_reported(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "One or more outputs were not copied (This should be done by a post-hook)",
+        )
+        assert invocation.logs == regex(r"Missing output: Output\(src=PosixPath\('out/DUMMY/r/a\.txt'\)")
+        assert not any("No files matched" in line for line in invocation.logs)
+

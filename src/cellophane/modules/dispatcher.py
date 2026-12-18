@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from cellophane.cfg import Config
+    from cellophane.data import Output, OutputGlob
     from cellophane.executors.executor import Executor
     from cellophane.modules import Runner
     from cellophane.util import Timestamp
@@ -108,6 +109,17 @@ def _merge_cleaners(
         raise MergeCleanersError(f"Unhandled exception when merging cleaners: {exc!r}")
 
 
+def _apply_output_changes(
+    samples: Samples,
+    *,
+    before: set[Output | OutputGlob],
+    after: set[Output | OutputGlob],
+) -> None:
+    for removed in before - after:
+        samples.output.discard(removed)
+    samples.output.update(after - before)
+
+
 def _merge_samples(this: Samples, that: Samples, override: bool = False):
     try:
         if len(this) == 0 or override:
@@ -130,12 +142,16 @@ def _pre_post_hooks_callback(
     cleaner: Cleaner | DeferredCleaner,
     pool: WorkerPool | None = None,
     dispatcher: Dispatcher,
+    outputs_before: set[Output | OutputGlob],
 ) -> None:
     try:
         with dispatcher.cleaner_lock:
             _merge_cleaners(cleaner, result[1])
         with dispatcher.samples_lock:
+            outputs_live = samples.output.raw
             _merge_samples(samples, result[0], override=True)
+            samples.output = outputs_live
+            _apply_output_changes(samples, before=outputs_before, after=result[0].output.raw)
     except (MergeCleanersError, MergeSamplesError) as exc:
         logger.error(str(exc))
         dispatcher.run_exception_hooks(exception=exc, pool=pool)
@@ -225,7 +241,8 @@ def _run_pre_post_hooks(
                 ),
             )
 
-            samples |= hook(
+            outputs_before = hook_samples.output.raw
+            result = hook(
                 samples=hook_samples,
                 config=config,
                 root=root,
@@ -237,6 +254,8 @@ def _run_pre_post_hooks(
                 dispatcher=dispatcher,
                 workdir=workdir,
             )
+            samples |= result
+            _apply_output_changes(samples, before=outputs_before, after=result.output.raw)
         except (KeyboardInterrupt, InterruptWorker):
             logger.warning("Keyboard interrupt received, failing samples and stopping execution")
             for sample in samples:
@@ -567,6 +586,7 @@ class Dispatcher:
                 pool=pool,
                 dispatcher=self,
                 logger=self._logger,
+                outputs_before=samples_.output.raw,
             ),
             error_callback=partial(
                 _pre_post_hooks_submit_error_callback,
@@ -644,6 +664,7 @@ class Dispatcher:
                 pool=pool,
                 dispatcher=self,
                 logger=self._logger,
+                outputs_before=samples_.output.raw,
             ),
             error_callback=partial(
                 _pre_post_hooks_submit_error_callback,

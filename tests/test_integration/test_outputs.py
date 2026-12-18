@@ -238,6 +238,62 @@ class Test_outputs(BaseTest):
         args=[*args, "--samples_file", "samples.yaml"],
         structure={
             "modules/a.py": """
+                from cellophane import output, post_hook, runner
+
+                @runner()
+                @output("from_runner.txt")
+                @output("removed.txt")
+                def r(workdir, **_):
+                    (workdir / "from_runner.txt").touch()
+                    (workdir / "removed.txt").touch()
+
+                @output("from_always.txt")
+                @post_hook(condition="always")
+                def h_always(workdir, **_):
+                    (workdir / "from_always.txt").touch()
+
+                @output("from_complete.txt")
+                @post_hook(condition="complete")
+                def h_complete(workdir, **_):
+                    (workdir / "from_complete.txt").touch()
+
+                @output("from_predicate.txt")
+                @post_hook(condition=lambda sample: True)
+                def h_predicate(workdir, **_):
+                    (workdir / "from_predicate.txt").touch()
+
+                @post_hook(condition="complete")
+                def h_remove(samples, **_):
+                    for o in samples.output.raw:
+                        if o.src == "removed.txt":
+                            samples.output.remove(o)
+
+                @post_hook(after=["h_always", "h_complete", "h_predicate", "h_remove"])
+                def report(samples, logger, **_):
+                    for o in sorted(samples.output, key=lambda o: o.src.name):
+                        logger.info(f"OUTPUT {o.src.name}")
+            """,
+            "samples.yaml": """
+                - id: a
+                  files: ["input/a.txt"]
+            """,
+            "input/a.txt": "INPUT_A",
+        },
+    )
+    def test_output_changes_from_subset_hooks(self, invocation: Invocation) -> None:
+        assert invocation.logs == literal(
+            "OUTPUT from_always.txt",
+            "OUTPUT from_complete.txt",
+            "OUTPUT from_predicate.txt",
+            "OUTPUT from_runner.txt",
+        )
+        assert "OUTPUT removed.txt" not in invocation.logs
+        assert invocation.exit_code == 0
+
+    @mark.override(
+        args=[*args, "--samples_file", "samples.yaml"],
+        structure={
+            "modules/a.py": """
                 from cellophane import Sample, output, post_hook, runner
 
                 class GroupSample(Sample):

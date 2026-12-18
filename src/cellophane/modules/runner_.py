@@ -111,6 +111,7 @@ class Runner:
     ) -> tuple[Samples, DeferredCleaner]:
         handle_warnings()
         redirect_logging_to_queue(log_queue)
+        dispatcher._log_queue = log_queue
 
         workdir.mkdir(parents=True, exist_ok=True)
         logger = LoggerAdapter(getLogger(), {"label": self.label})
